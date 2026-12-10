@@ -1,3 +1,10 @@
+## 1.10.0
+
+- **Stops reconnecting when WhatsApp refuses the account.** When WhatsApp answers code 403 (account banned or restricted) three times in a row, the app stops reconnecting instead of trying again every minute until it is stopped. The status sensor shows the new state `forbidden`, the log shows an error and a persistent notification explains what to do. Restart the app once the account works again
+- The WhatsApp Web version the app reports now comes from WhatsApp Web itself, with the Baileys repository and the built-in version as fallbacks. Since 1 December 2026 WhatsApp refuses the version built into older Baileys releases with code 405. The version is logged once (`WhatsApp Web version ...`)
+- `disconnect details` and `last_disconnect` show `closed by whatsapp (login refused)` when WhatsApp refuses the login, instead of `closed by add-on`
+- Integration 1.3.2: new sensor state `forbidden` (restart Home Assistant once after updating). Add `forbidden` to automations that watch the status sensor
+
 ## 1.9.1
 
 - Messages are no longer lost during the short reconnects (a few seconds, several times a day, usually WhatsApp error 428 after a failed keep-alive). A request that arrives while the add-on is reconnecting now waits up to 15 seconds for the connection instead of failing straight away

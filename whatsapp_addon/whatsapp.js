@@ -17,6 +17,12 @@ const MessageType = {
   contact: "contactMessage",
 };
 
+// WhatsApp answers 403 (forbidden) when the account is banned or restricted.
+// One 403 can be a fluke, so it is retried; after this many in a row the
+// client stops reconnecting instead of knocking on WhatsApp's door every
+// minute, which does not help and only makes the account look worse.
+const FORBIDDEN_LIMIT = 3;
+
 class WhatsappClient extends EventEmitter {
   #conn;
   #msgStore = new Map();
@@ -36,6 +42,7 @@ class WhatsappClient extends EventEmitter {
     connected: false,
     disconnected: false,
     reconnecting: false,
+    forbidden: 0,
   };
 
   #toMilliseconds = (hrs, min, sec) => (hrs * 60 * 60 + min * 60 + sec) * 1000;
@@ -64,12 +71,16 @@ class WhatsappClient extends EventEmitter {
     const {
       default: makeWASocket,
       fetchLatestBaileysVersion,
+      fetchLatestWaWebVersion,
       useMultiFileAuthState,
       isJidStatusBroadcast,
       isJidNewsletter,
     } = await loadBaileys();
 
-    const { version } = await fetchLatestBaileysVersion();
+    const version = await this.#waVersion(
+      fetchLatestWaWebVersion,
+      fetchLatestBaileysVersion
+    );
     const { state, saveCreds } = await useMultiFileAuthState(this.#path);
 
     this.#conn = makeWASocket({
@@ -122,6 +133,8 @@ class WhatsappClient extends EventEmitter {
     ws.on("message", () => (diag.lastReceivedAt = Date.now()));
     ws.on("pong", () => (diag.lastReceivedAt = Date.now()));
     ws.on("CB:xmlstreamend", () => (diag.serverEndedStream = true));
+    // WhatsApp refused the login (e.g. 401, 403, 405) with a failure node
+    ws.on("CB:failure", () => (diag.loginRefused = true));
     ws.on("error", (err) => (diag.socketError = err?.code || err?.message));
     ws.on("close", (code, reason) => {
       diag.closedAt = Date.now();
@@ -136,7 +149,9 @@ class WhatsappClient extends EventEmitter {
     const seconds = (from) => (from ? Math.round((now - from) / 100) / 10 : null);
     // RFC 6455: 1006 = closed without a close frame (connection dropped),
     // 1000/1001 = closed normally by the other side
-    const closedBy = d.serverEndedStream
+    const closedBy = d.loginRefused
+      ? "whatsapp (login refused)"
+      : d.serverEndedStream
       ? "whatsapp (stream end)"
       : d.closeCode === 1006
         ? "network (no close frame)"
@@ -199,6 +214,31 @@ class WhatsappClient extends EventEmitter {
     return this.disconnect(true);
   };
 
+  // The WhatsApp Web version the client reports. WhatsApp refuses versions it
+  // has retired (since 1 December 2026: 405 "Connection Failure" for the
+  // version baked into older Baileys releases). Prefer the version WhatsApp
+  // Web itself uses now, then the one from the Baileys repository, and
+  // otherwise let Baileys use its built-in version.
+  #waVersion = async (fetchLatestWaWebVersion, fetchLatestBaileysVersion) => {
+    const sources = [
+      ["WhatsApp Web", fetchLatestWaWebVersion],
+      ["Baileys repository", fetchLatestBaileysVersion],
+    ];
+    for (const [source, fetchVersion] of sources) {
+      try {
+        const { version, isLatest } = await fetchVersion();
+        if (isLatest && Array.isArray(version)) {
+          this.emit("version", { version: version.join("."), source });
+          return version;
+        }
+      } catch (err) {
+        // try the next source
+      }
+    }
+    this.emit("version", { version: null, source: "built-in" });
+    return undefined;
+  };
+
   #toId = (phone) => {
     phone = phone.toString();
     if (!phone) throw new Error("Invalid phone");
@@ -230,6 +270,7 @@ class WhatsappClient extends EventEmitter {
 
   #onConnected = (event) => {
     this.#status.attempt = 0;
+    this.#status.forbidden = 0;
     this.#status.connected = true;
     this.#status.disconnected = false;
     this.#status.reconnecting = false;
@@ -270,7 +311,17 @@ class WhatsappClient extends EventEmitter {
       return;
     }
 
-    this.emit("disconnected", statusCode, this.#disconnectDetails(lastDisconnect));
+    const details = this.#disconnectDetails(lastDisconnect);
+    this.emit("disconnected", statusCode, details);
+
+    this.#status.forbidden = statusCode === 403 ? this.#status.forbidden + 1 : 0;
+    if (this.#status.forbidden >= FORBIDDEN_LIMIT) {
+      this.#status.reconnecting = false;
+      this.#status.disconnected = true;
+      this.emit("forbidden", details);
+      return;
+    }
+
     this.#reconnect();
   };
 
@@ -440,4 +491,4 @@ const isConnectionError = (err) =>
   err?.name === "WhatsappDisconnectedError" ||
   (err?.name === "WhatsappError" && CONNECTION_ERROR_CODES.includes(err.code));
 
-module.exports = { WhatsappClient, MessageType, isConnectionError };
+module.exports = { WhatsappClient, MessageType, isConnectionError, FORBIDDEN_LIMIT };

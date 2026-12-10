@@ -1,5 +1,5 @@
 name: WhatsApp
-version: "1.9.1"
+version: "1.10.0"
 slug: whatsapp_addon
 description: Send and receive WhatsApp messages from Home Assistant
 url: "https://github.com/gerard33/ha-addons/tree/main/whatsapp_addon"

@@ -171,9 +171,11 @@ const handleRequest = (action, req, res, run) => {
 
 const onReady = (key) => {
   logger.info(key, "client is ready.");
-  haPost("services/persistent_notification/dismiss", {
-    notification_id: `whatsapp_addon_qrcode_${key}`,
-  });
+  for (const id of ["qrcode", "forbidden"]) {
+    haPost("services/persistent_notification/dismiss", {
+      notification_id: `whatsapp_addon_${id}_${key}`,
+    });
+  }
   setStatus(key, "connected", { lastError: null });
 };
 
@@ -244,6 +246,29 @@ const onLogout = async (key) => {
   init(key);
 };
 
+// WhatsApp keeps refusing the account (403): banned or restricted. The
+// client has stopped reconnecting; tell the user once.
+const onForbidden = (key) => {
+  const message =
+    "WhatsApp refused the account (code 403): it is banned or restricted. " +
+    "The app stopped reconnecting. Restart the app once the account works again.";
+  logger.error(`${key}: ${message}`);
+  setStatus(key, "forbidden", {
+    lastError: message,
+    lastErrorAt: new Date().toISOString(),
+  });
+  haPost("services/persistent_notification/create", {
+    title: "WhatsApp: account geweigerd",
+    message:
+      `WhatsApp weigert het account van client **${key}** (code 403): ` +
+      "het is geblokkeerd of beperkt. De app probeert niet meer opnieuw te verbinden.\n\n" +
+      "Herstel het account in WhatsApp op je telefoon en herstart daarna de app. " +
+      "Werkt de oude koppeling niet meer, dan verschijnt er een nieuwe QR-code.",
+    notification_id: `whatsapp_addon_forbidden_${key}`,
+  });
+};
+
+const waVersionLogged = {};
 let baileysLogLevel = "warn";
 
 const init = (key) => {
@@ -261,6 +286,14 @@ const init = (key) => {
   );
   clients[key].on("msg", (msg) => onMsg(msg, key));
   clients[key].on("logout", () => onLogout(key));
+  clients[key].on("forbidden", () => onForbidden(key));
+  // Logged once, and again only when the version changes
+  clients[key].on("version", ({ version, source }) => {
+    const text = `${version ?? "built into Baileys"} (${source})`;
+    if (waVersionLogged[key] === text) return;
+    waVersionLogged[key] = text;
+    logger.info(`${key}: WhatsApp Web version ${text}`);
+  });
   clients[key].on("presence_update", (presence) =>
     onPresenceUpdate(presence, key)
   );

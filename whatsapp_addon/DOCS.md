@@ -225,6 +225,7 @@ Every client gets `sensor.whatsapp_<client>_status`, for example `sensor.whatsap
 | `disconnected` | Connection lost; the app is reconnecting |
 | `qr_code_required` | Not linked yet: scan the QR code from the notification |
 | `logged_out` | Removed as linked device: scan the new QR code |
+| `forbidden` | WhatsApp refuses the account (code 403): it is banned or restricted. The app has stopped reconnecting; restart it once the account works again |
 | `stopped` | The app is stopped or cannot be reached |
 
 | Attribute | Description |
@@ -270,6 +271,7 @@ When an action still fails:
       to:
         - disconnected
         - logged_out
+        - forbidden
         - qr_code_required
         - stopped
       for:
@@ -375,6 +377,8 @@ When an action still fails:
 | --- | --- |
 | No QR code notification | Check the app log. When the status sensor shows `qr_code_required`, the notification should be there; restart the app if it is not. |
 | Status `logged_out` | The linked device was removed on the phone. A new QR code appears in the notifications; scan it again. |
+| Status `forbidden` | WhatsApp refused the account three times in a row (code 403): it is banned or restricted. The app stops reconnecting so it does not keep knocking on WhatsApp's door. Restore the account in WhatsApp on your phone, then restart the app; if the old link no longer works, a new QR code appears. |
+| Log shows code 405 "Connection Failure" | WhatsApp refuses the WhatsApp Web version the app reports. The app asks WhatsApp Web for its current version on every connect (see the `WhatsApp Web version` line in the log); restart the app to try again. |
 | `whatsapp.*` actions missing | Restart Home Assistant once after installing the app, then add the **Whatsapp** integration. |
 | Action fails with _number not found_ | Check the country code and remove a leading zero: `31612345678`, not `0612345678`. |
 | Recipient sees "Waiting for this message" | Usually resolves by itself after a reconnect. Set `whatsapp_log_level` to `debug` temporarily to see what happens with delivery. |
