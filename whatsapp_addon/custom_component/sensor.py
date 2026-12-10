@@ -24,6 +24,7 @@ STATES = [
     "disconnected",
     "qr_code_required",
     "logged_out",
+    "forbidden",
     "stopped",
 ]
 
